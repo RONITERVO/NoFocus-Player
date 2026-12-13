@@ -151,7 +151,7 @@ public class WifiStreamService extends Service {
         running.set(true);
         status = "Waiting for encrypted PC stream on UDP " + WifiAudioProtocol.PORT;
         ensureForeground(status);
-        acquireLocks();
+        acquireDiscoveryLock();
         workers = Executors.newFixedThreadPool(2);
         workers.execute(this::receiveLoop);
         workers.execute(this::playbackLoop);
@@ -217,6 +217,7 @@ public class WifiStreamService extends Service {
             sendHelloAcknowledgement(datagram, hello.sessionId);
             boolean newSession = hello.sessionId != activeSession || !datagram.getAddress().equals(activeAddress);
             if (newSession) {
+                acquireStreamLocks();
                 activeSession = hello.sessionId;
                 activeAddress = datagram.getAddress();
                 framesPerPacket = hello.framesPerPacket;
@@ -268,10 +269,11 @@ public class WifiStreamService extends Service {
             long lastUpdateNs = 0;
             while (running.get()) {
                 int targetPackets = latencyPackets();
-                if (activeAddress == null || jitterBuffer.size() < (playbackStarted ? 1 : targetPackets)) {
-                    sleepQuietly(1);
-                    continue;
-                }
+                // offer() wakes the consumer. shutdownNow() interrupts it on stop.
+                jitterBuffer.awaitPackets(playbackStarted ? 1 : targetPackets);
+                if (activeAddress == null || !running.get()) continue;
+                // The old session may have timed out while waiting for one more packet.
+                if (!playbackStarted && jitterBuffer.size() < targetPackets) continue;
                 if (!playbackStarted) {
                     int prefillPackets = Math.max(1, Math.min(targetPackets,
                             (audioBufferFrames + framesPerPacket - 1) / framesPerPacket));
@@ -310,6 +312,8 @@ public class WifiStreamService extends Service {
                     postState();
                 }
             }
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
         } catch (Exception e) {
             if (running.get()) {
                 status = "Audio output failed: " + safeMessage(e);
@@ -385,6 +389,7 @@ public class WifiStreamService extends Service {
     }
 
     private static void writeFully(AudioTrack track, byte[] data, int length) {
+        HomeSpectrum.accept(data, length);
         int offset = 0;
         while (offset < length) {
             int written = track.write(data, offset, length - offset, AudioTrack.WRITE_BLOCKING);
@@ -396,6 +401,7 @@ public class WifiStreamService extends Service {
     }
 
     private synchronized void resetSession(String newStatus) {
+        releaseStreamLocks();
         activeSession = Long.MIN_VALUE;
         activeAddress = null;
         senderName = "";
@@ -463,12 +469,13 @@ public class WifiStreamService extends Service {
         }
     }
 
-    private void acquireLocks() {
+    private synchronized void acquireStreamLocks() {
+        if (!running.get() || wakeLock != null || wifiLock != null) return;
         PowerManager powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (powerManager != null) {
             wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NoFocus:WifiAudio");
             wakeLock.setReferenceCounted(false);
-            // Refreshed by each explicit receiver start; bounds leaks even if an OEM skips service teardown.
+            // Keep active playback reliable. Waiting for the first packet only needs discovery.
             wakeLock.acquire(12L * 60L * 60L * 1000L);
         }
         WifiManager wifiManager = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
@@ -476,13 +483,19 @@ public class WifiStreamService extends Service {
             wifiLock = wifiManager.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "NoFocus:LowLatencyWifi");
             wifiLock.setReferenceCounted(false);
             wifiLock.acquire();
+        }
+    }
+
+    private void acquireDiscoveryLock() {
+        WifiManager wifiManager = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        if (wifiManager != null) {
             multicastLock = wifiManager.createMulticastLock("NoFocus:Discovery");
             multicastLock.setReferenceCounted(false);
             multicastLock.acquire();
         }
     }
 
-    private void releaseLocks() {
+    private void releaseStreamLocks() {
         if (wakeLock != null && wakeLock.isHeld()) {
             wakeLock.release();
         }
@@ -491,6 +504,10 @@ public class WifiStreamService extends Service {
             wifiLock.release();
         }
         wifiLock = null;
+    }
+
+    private void releaseLocks() {
+        releaseStreamLocks();
         if (multicastLock != null && multicastLock.isHeld()) {
             multicastLock.release();
         }
@@ -588,14 +605,6 @@ public class WifiStreamService extends Service {
 
     private static float clampVolume(float value) {
         return Math.max(0f, Math.min(1f, value));
-    }
-
-    private static void sleepQuietly(long millis) {
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 
     private static String safeMessage(Exception error) {

@@ -70,7 +70,7 @@ public final class CaptureActivity extends Activity {
         floatingControl.setOnCheckedChangeListener((view, checked) -> showState());
         stop = addButton(body, "Stop and save", v -> startService(new Intent(this, CaptureService.class).setAction(CaptureService.STOP)));
         status = addText(body, CaptureService.message, 18);
-        addButton(body, "Open latest master in visualizer", v -> startActivity(new Intent(this, VisualMusicActivity.class).putExtra("latest", true)));
+        addButton(body, "Open latest master in visualizer", v -> startActivity(MainActivity.openVisuals(this).putExtra("latest", true)));
         status.setMaxLines(4); status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setOnClickListener(v -> new AlertDialog.Builder(this).setMessage(CaptureService.message).setPositiveButton("Close", null).show());
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);

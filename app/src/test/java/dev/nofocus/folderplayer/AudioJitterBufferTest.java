@@ -5,6 +5,30 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class AudioJitterBufferTest {
+    @Test(timeout = 3000)
+    public void waitsForPrefillAndCanBeInterruptedWhileIdle() throws Exception {
+        AudioJitterBuffer buffer = new AudioJitterBuffer(8);
+        java.util.concurrent.FutureTask<Boolean> ready = new java.util.concurrent.FutureTask<>(() -> {
+            buffer.awaitPackets(2);
+            return true;
+        });
+        Thread consumer = new Thread(ready);
+        consumer.start();
+        buffer.offer(1, new byte[]{1});
+        assertFalse(ready.isDone());
+        buffer.offer(2, new byte[]{1});
+        assertTrue(ready.get());
+        buffer.reset();
+        java.util.concurrent.FutureTask<Boolean> interrupted = new java.util.concurrent.FutureTask<>(() -> {
+            try { buffer.awaitPackets(1); } catch (InterruptedException stopped) { return true; }
+            return false;
+        });
+        Thread idle = new Thread(interrupted);
+        idle.start();
+        idle.interrupt();
+        assertTrue("Empty receiver resumed without any audio", interrupted.get());
+    }
+
     @Test
     public void reordersPacketsAndRejectsDuplicates() {
         AudioJitterBuffer buffer = new AudioJitterBuffer(8);

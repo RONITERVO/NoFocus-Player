@@ -16,7 +16,7 @@ public final class VisualMusicWorkService extends Service {
     }
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && "cancel".equals(intent.getAction())) { if (cancel != null) cancel.run(); stopSelf(); return START_NOT_STICKY; }
-        PendingIntent open = PendingIntent.getActivity(this, 62, new Intent(this, VisualMusicActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent open = PendingIntent.getActivity(this, 62, MainActivity.openVisuals(this), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop = PendingIntent.getService(this, 63, new Intent(this, VisualMusicWorkService.class).setAction("cancel"), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "visual-work") : new Notification.Builder(this);
         Notification notification = builder.setSmallIcon(R.drawable.ic_stat_music_note).setContentTitle("Preparing visual music")

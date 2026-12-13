@@ -51,6 +51,10 @@ final class AudioJitterBuffer {
         return true;
     }
 
+    synchronized void awaitPackets(int minimum) throws InterruptedException {
+        while (packets.size() < minimum) wait();
+    }
+
     synchronized byte[] takeNext() {
         if (expectedSequence < 0) {
             return null;

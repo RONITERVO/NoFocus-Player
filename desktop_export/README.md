@@ -7,7 +7,7 @@ The phone sends its unchanged source media, exact mono analysis, timed lyrics an
 ## Use
 
 1. Install Node.js 22+ and Microsoft Edge on the PC. Run `desktop_export/start.cmd` (or `start.ps1`). The first launch installs the locked dependencies and portable FFmpeg. Leave the companion running while exporting.
-2. Open the displayed pairing page. Connect the phone to the same LAN/Wi-Fi. Scan the QR code with the phone camera and tap **Pair PC**, or paste its code under **Visuals → Export video → Pair PC**. Select the PC address on the same network as the phone. If Windows asks, allow Node on your private network.
+2. Open the displayed pairing page. Connect the phone to the same LAN/Wi-Fi. Scan the QR code with the phone camera and tap **Pair PC**, or paste its code under **Studio → Export video → Pair PC**. Select the PC address on the same network as the phone. If Windows asks, allow Node on your private network.
 3. Leave **Export using → Automatic** selected. It uses the paired PC when reachable and falls back to the phone before an upload starts. **Paired PC** requires the PC; **This phone** always renders locally.
 4. After upload, use other apps or close NoFocus. Use **Queue** in the phone header to check each export and **Save to phone**. You can import another capture, edit its Gemini timings, and submit another export while the PC works. Videos go to **Download/NoFocus**. Results expire 24 hours after completion.
 
