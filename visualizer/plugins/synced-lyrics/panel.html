@@ -1,0 +1,30 @@
+<section id="lyrics" class="panel" hidden>
+  <h1>Synced lyrics</h1>
+  <label>Song title<input id="titleInput" maxlength="160" /></label>
+  <button id="pickLyrics" class="wide">Open lyrics file</button>
+  <label
+    >LRC, SRT, WebVTT or timed JSON<textarea
+      id="jsonInput"
+      rows="6"
+      placeholder="Paste timed lyrics here"
+      spellcheck="false"
+    ></textarea>
+  </label>
+  <details>
+    <summary>Gemini word timings</summary>
+    <p>Share the matching MP4 with Gemini and paste its response above.</p>
+    <div class="grid">
+      <button id="copyPrompt">Copy prompt</button><button id="shareGemini">Share latest MP4</button>
+    </div>
+    <label
+      >Reference lyrics for older responses<textarea
+        id="guideInput"
+        rows="4"
+        placeholder="Spanish line (English response)"
+      ></textarea>
+    </label>
+  </details>
+  <div class="grid">
+    <button id="saveLyrics" class="primary">Save &amp; preview</button><button id="closeLyrics">Back</button>
+  </div>
+</section>
