@@ -19,6 +19,10 @@ public final class VisualMusicPlayback extends Service {
     private volatile AudioTrack track;
     private int rate = 48000;
     private Thread worker;
+    private final Object transport = new Object();
+    private void signalTransport() {
+        synchronized (transport) { transport.notifyAll(); }
+    }
     private PowerManager.WakeLock wake;
     static void volume(float value) {
         VisualMusicPlayback service = instance;
@@ -38,7 +42,7 @@ public final class VisualMusicPlayback extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || "stop".equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
         if ("pause".equals(intent.getAction())) { playing = false; notice(); return START_NOT_STICKY; }
-        if ("seek".equals(intent.getAction())) { requestedFrame = Math.max(0, Math.round(intent.getDoubleExtra("seconds", 0) * rate)); return START_NOT_STICKY; }
+        if ("seek".equals(intent.getAction())) { requestedFrame = Math.max(0, Math.round(intent.getDoubleExtra("seconds", 0) * rate)); signalTransport(); return START_NOT_STICKY; }
         try {
             String id = intent.getStringExtra("id");
             if (worker != null && id != null && !id.equals(songId)) { closeWorker(); closed = false; }
@@ -48,7 +52,7 @@ public final class VisualMusicPlayback extends Service {
                 rate = song.getInt("rate"); songId = id; error = ""; baseFrame = 0; requestedFrame = -1;
                 playing = "play".equals(intent.getAction()); notice();
                 worker = new Thread(() -> playFile(pcm), "visual-music-audio"); worker.start();
-            } else if ("play".equals(intent.getAction())) { playing = true; notice(); }
+            } else if ("play".equals(intent.getAction())) { playing = true; signalTransport(); notice(); }
             if (playing) { stopService(new Intent(this, PlayerService.class)); stopService(new Intent(this, WifiStreamService.class)); }
         } catch (Exception e) { error = e.getMessage(); stopSelf(); }
         return START_NOT_STICKY;
@@ -67,7 +71,14 @@ public final class VisualMusicPlayback extends Service {
                     long next = Math.min(file.length() / 8, requestedFrame); requestedFrame = -1;
                     audio.pause(); audio.flush(); input.seek(next * 8); baseFrame = next;
                 }
-                if (!playing) { if (audio.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) audio.pause(); if (wake.isHeld()) wake.release(); Thread.sleep(20); continue; }
+                if (!playing) {
+                    if (audio.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) audio.pause();
+                    if (wake.isHeld()) wake.release();
+                    synchronized (transport) {
+                        while (!closed && !playing && requestedFrame < 0) transport.wait();
+                    }
+                    continue;
+                }
                 if (!wake.isHeld()) wake.acquire(21 * 60 * 1000L);
                 if (audio.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) audio.play();
                 int count = input.read(bytes);
@@ -87,7 +98,7 @@ public final class VisualMusicPlayback extends Service {
         finally { AudioTrack audio = track; track = null; if (audio != null) { audio.release(); } if (wake.isHeld()) wake.release(); }
     }
     private void notice() {
-        PendingIntent open = PendingIntent.getActivity(this, 60, new Intent(this, VisualMusicActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent open = PendingIntent.getActivity(this, 60, MainActivity.openVisuals(this), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop = PendingIntent.getService(this, 61, new Intent(this, VisualMusicPlayback.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "visual-music") : new Notification.Builder(this);
         Notification notification = builder.setSmallIcon(R.drawable.ic_stat_music_note).setContentTitle("NoFocus visual music")

@@ -67,6 +67,17 @@ public class MainActivity extends Activity {
     private ImageButton previousButton;
     private ImageButton nextButton;
     private boolean musicMode;
+    private static final String PREF_VISUALS = "ui_visuals";
+    VisualMusicPanel visuals;
+    private LinearLayout studioTabs;
+    private Button visualsToggle;
+    private HomeVisualsController homeVisuals;
+    private boolean studioFull;
+
+    static Intent openVisuals(Context context) {
+        return new Intent(context, MainActivity.class).putExtra("visuals", true)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    }
     private String page = "home";
     private boolean receiverRegistered;
     private boolean extractionRunning;
@@ -96,11 +107,14 @@ public class MainActivity extends Activity {
                     | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         }
         prefs = getSharedPreferences(PlayerService.PREFS, MODE_PRIVATE);
+        homeVisuals = new HomeVisualsController(this, prefs);
         musicMode = prefs.getBoolean(PREF_MODE, false);
         if (savedInstanceState != null) {
             page = savedInstanceState.getString("page", "home");
             pendingWifiStart = savedInstanceState.getBoolean("pendingWifiStart");
         }
+        if (prefs.getBoolean(PREF_VISUALS, false) && "home".equals(page)) page = "visuals";
+        handleDestination(getIntent());
         ensurePairingCode();
         refreshState();
         buildUi();
@@ -119,15 +133,14 @@ public class MainActivity extends Activity {
         IntentFilter filter = new IntentFilter(PlayerService.ACTION_STATE);
         filter.addAction(WifiStreamService.ACTION_STATE);
         if (Build.VERSION.SDK_INT >= 33) {
-            if (backCallback == null) backCallback = this::onBackPressed;
             registerReceiver(stateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
         } else {
             registerReceiver(stateReceiver, filter);
         }
         receiverRegistered = true;
         refreshState();
-        if (getIntent().getBooleanExtra("pcSetup", false)) { musicMode = false; page = "setup"; getIntent().removeExtra("pcSetup"); }
-        buildUi();
+        if (visuals == null) buildUi();
+        else visuals.visible(true);
         if (Build.VERSION.SDK_INT >= 29) extractionExecutor.execute(() -> {
             try { new VisualMusicPc(new VisualMusicLibrary(getApplicationContext())).refreshConnection(); } catch (Exception ignored) { }
         });
@@ -138,12 +151,56 @@ public class MainActivity extends Activity {
             unregisterReceiver(stateReceiver);
             receiverRegistered = false;
         }
+        homeVisuals.detach();
+        if (visuals != null) visuals.visible(false);
         super.onPause();
     }
 
+    @Override protected void onStop() {
+        if (visuals != null) visuals.onStop();
+        super.onStop();
+    }
+
     @Override protected void onDestroy() {
+        homeVisuals.detach();
+        if (visuals != null) visuals.destroy();
         extractionExecutor.shutdownNow();
         super.onDestroy();
+    }
+
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        // Keep the active canvas, file picker and export alive through rotation.
+        if (visuals == null) buildUi();
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleDestination(intent);
+        if (visuals == null) buildUi();
+        else if (getIntent().getBooleanExtra("latest", false)) {
+            getIntent().removeExtra("latest");
+            visuals.requestLatest();
+        }
+    }
+
+    private void handleDestination(Intent intent) {
+        if (intent.getBooleanExtra("pcSetup", false)) {
+            if (visuals != null) {
+                studioFullscreen(false);
+                visuals.destroy();
+                visuals = null;
+            }
+            musicMode = false;
+            page = "setup";
+            prefs.edit().putBoolean(PREF_VISUALS, false).apply();
+            intent.removeExtra("pcSetup");
+        } else if (intent.getBooleanExtra("visuals", false)) {
+            page = "visuals";
+            intent.removeExtra("visuals");
+        }
+        if ("visuals".equals(page) && Build.VERSION.SDK_INT < 29) page = "home";
     }
 
     private void refreshState() {
@@ -157,7 +214,11 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (!"home".equals(page)) {
+        if (homeVisuals.showing()) {
+            showControls();
+        } else if (visuals != null) {
+            visuals.back(() -> leaveVisuals(musicMode));
+        } else if (!"home".equals(page)) {
             showPage("quality".equals(page) ? "options" : "extract".equals(page) ? "add"
                     : "add".equals(page) || "options".equals(page) ? "setup" : "home");
         } else {
@@ -165,13 +226,21 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void buildUi() {
+    void registerBack() {
         if (Build.VERSION.SDK_INT >= 33) {
+            if (backCallback == null) backCallback = this::onBackPressed;
             if (backCallbackRegistered) getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
-            backCallbackRegistered = !"home".equals(page);
+            backCallbackRegistered = !"home".equals(page) || homeVisuals.showing();
             if (backCallbackRegistered) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
         }
+    }
+
+    private void buildUi() {
+        homeVisuals.detach();
+        registerBack();
+        boolean visualHome = "visuals".equals(page);
+        if (visualHome && visuals != null) return;
         titleView = null;
         detailView = null;
         extractionView = null;
@@ -184,16 +253,27 @@ public class MainActivity extends Activity {
             int left, top, right, bottom;
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets safe = insets.getInsets(
-                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                                | (visualHome ? WindowInsets.Type.ime() : 0));
                 left = safe.left; top = safe.top; right = safe.right; bottom = safe.bottom;
             } else {
                 left = insets.getSystemWindowInsetLeft(); top = insets.getSystemWindowInsetTop();
                 right = insets.getSystemWindowInsetRight(); bottom = insets.getSystemWindowInsetBottom();
             }
-            view.setPadding(left + dp(16), top + dp(8), right + dp(16), bottom + dp(8));
+            if (visualHome && studioFull) view.setPadding(0, 0, 0, 0);
+            else if (visualHome) view.setPadding(left, top, right, bottom);
+            else view.setPadding(left + dp(16), top + dp(8), right + dp(16), bottom + dp(8));
             return insets.consumeSystemWindowInsets();
         });
-        if ("home".equals(page)) {
+        if (visualHome) {
+            LinearLayout modes = studioTabs = homeTabs();
+            modes.setPadding(dp(8), dp(4), dp(8), dp(4));
+            root.addView(modes, fullWidth());
+            visuals = new VisualMusicPanel(this, getIntent().getBooleanExtra("latest", false));
+            getIntent().removeExtra("latest");
+            root.addView(visuals.web, new LinearLayout.LayoutParams(-1, 0, 1));
+            visuals.visible(receiverRegistered);
+        } else if ("home".equals(page)) {
             buildHome();
         } else {
             buildHeader("add".equals(page) ? "Add music" : "quality".equals(page) ? "Sound quality" : "extract".equals(page)
@@ -204,7 +284,8 @@ public class MainActivity extends Activity {
             else if ("add".equals(page)) {
                 root.addView(button("Download song", v -> startActivity(new Intent(this, SongDownloadActivity.class)), true), spaced(8));
                 root.addView(button("Get video audio", v -> showPage("extract"), false), spaced(8));
-                root.addView(button("Capture lyrics video", v -> startActivity(new Intent(this, CaptureActivity.class)), false), spaced(8));
+                if (VisualMusicPanel.enabled(this, "capture"))
+                    root.addView(button("Capture lyrics video", v -> startActivity(new Intent(this, CaptureActivity.class)), false), spaced(8));
             }
             else if (musicMode) buildMusicSetup();
             else buildWifiSetup();
@@ -227,9 +308,15 @@ public class MainActivity extends Activity {
         heading.setEllipsize(TextUtils.TruncateAt.END);
         header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
         if (!back) {
-            Button visuals = button("Visuals", v -> startActivity(new Intent(this, VisualMusicActivity.class)), false);
-            visuals.setContentDescription("Visual music");
-            header.addView(visuals, new LinearLayout.LayoutParams(-2, dp(48)));
+            if (Build.VERSION.SDK_INT >= 29) {
+                visualsToggle = button("", v -> homeVisuals.toggleVisuals(), false);
+                visualsToggle.setTextSize(15);
+                visualsToggle.setSingleLine();
+                visualsToggle.setPadding(dp(2), 0, dp(2), 0);
+                visualsToggle.setAutoSizeTextTypeUniformWithConfiguration(12, 16, 1, android.util.TypedValue.COMPLEX_UNIT_DIP);
+                header.addView(visualsToggle, new LinearLayout.LayoutParams(dp(108), dp(48)));
+                gap(header, 4);
+            }
             Button setup = button("Setup", v -> showPage("setup"), false);
             header.addView(setup, new LinearLayout.LayoutParams(-2, dp(48)));
         }
@@ -250,25 +337,7 @@ public class MainActivity extends Activity {
             columns.addView(controlsColumn, new LinearLayout.LayoutParams(0, -1, 1));
             root.addView(columns, new LinearLayout.LayoutParams(-1, 0, 1));
         }
-        LinearLayout modes = row();
-        boolean shortTabs = isLandscape() || getResources().getConfiguration().fontScale >= 1.75f;
-        Button pc = button(shortTabs ? "PC" : "PC audio", v -> selectMode(false), !musicMode);
-        pc.setSelected(!musicMode);
-        pc.setContentDescription("PC audio");
-        Button music = button(shortTabs ? "Music" : "My music", v -> selectMode(true), musicMode);
-        music.setSelected(musicMode);
-        music.setContentDescription("My music");
-        if (isLandscape()) {
-            int tabSize = getResources().getConfiguration().fontScale >= 1.75f ? 14 : 16;
-            pc.setTextSize(tabSize);
-            music.setTextSize(tabSize);
-            pc.setPadding(0, 0, 0, 0);
-            music.setPadding(0, 0, 0, 0);
-        }
-        modes.addView(pc, weighted(52));
-        gap(modes, 8);
-        modes.addView(music, weighted(52));
-        informationColumn.addView(modes, spaced(4));
+        informationColumn.addView(homeTabs(), spaced(4));
 
         LinearLayout information = column();
         information.setGravity(Gravity.CENTER);
@@ -349,9 +418,52 @@ public class MainActivity extends Activity {
         buildVolume(controlsColumn);
     }
 
+    private LinearLayout homeTabs() {
+        LinearLayout modes = row();
+        boolean viewing = "visuals".equals(page);
+        boolean compact = isLandscape() || getResources().getConfiguration().screenWidthDp < 390
+                || getResources().getConfiguration().fontScale > 1.15f;
+        addTab(modes, compact ? "PC" : "PC audio", "PC audio", !viewing && !musicMode, v -> selectMode(false));
+        addTab(modes, compact ? "Music" : "My music", "My music", !viewing && musicMode, v -> selectMode(true));
+        if (Build.VERSION.SDK_INT >= 29) {
+            addTab(modes, "Studio", "Studio", viewing, v -> {
+                if (visuals != null) return;
+                prefs.edit().putBoolean(PREF_VISUALS, true).apply();
+                showPage("visuals");
+            });
+        }
+        return modes;
+    }
+
+    private void addTab(LinearLayout modes, String label, String description, boolean selected, View.OnClickListener click) {
+        if (modes.getChildCount() > 0) gap(modes, 4);
+        Button tab = button(label, click, selected);
+        tab.setSelected(selected);
+        tab.setContentDescription(description);
+        tab.setPadding(0, 0, 0, 0);
+        tab.setSingleLine();
+        tab.setTextSize(16);
+        if (Build.VERSION.SDK_INT >= 26) tab.setAutoSizeTextTypeUniformWithConfiguration(
+                12, 18, 1, android.util.TypedValue.COMPLEX_UNIT_DIP);
+        LinearLayout.LayoutParams size = weighted(48);
+        if ("PC".equals(label)) size.weight = 0.6f;
+        modes.addView(tab, size);
+    }
+
     private void selectMode(boolean music) {
+        if (visuals != null) visuals.requestLeave(() -> leaveVisuals(music));
+        else leaveVisuals(music);
+    }
+
+    private void leaveVisuals(boolean music) {
+        if (visuals != null) {
+            studioFullscreen(false);
+            visuals.destroy();
+            visuals = null;
+        }
         musicMode = music;
-        prefs.edit().putBoolean(PREF_MODE, music).apply();
+        page = "home";
+        prefs.edit().putBoolean(PREF_MODE, music).putBoolean(PREF_VISUALS, false).apply();
         buildUi();
     }
 
@@ -553,7 +665,29 @@ public class MainActivity extends Activity {
             primaryButton.setText(isWifiRunning() ? "Stop" : "Start");
             primaryButton.setContentDescription(isWifiRunning() ? "Stop PC audio" : "Start PC audio");
         }
+        boolean playing = musicMode ? PlayerService.nowPlaying != null && playerState != null
+                && playerState.getBooleanExtra(PlayerService.EXTRA_IS_PLAYING, false)
+                : wifiState != null && wifiState.getBooleanExtra(WifiStreamService.EXTRA_CONNECTED, false);
+        homeVisuals.update(visualsToggle, receiverRegistered, musicMode, playing);
     }
+
+    boolean visualsHidden() { return prefs.getBoolean("hide_visuals", false); }
+    void setVisualsHidden(boolean hidden) { prefs.edit().putBoolean("hide_visuals", hidden).apply(); }
+
+    void studioFullscreen(boolean full) {
+        if (studioFull == full) return;
+        studioFull = full;
+        studioTabs.setVisibility(full ? View.GONE : View.VISIBLE);
+        HomeVisualizer.immersive(this, full);
+        root.requestApplyInsets();
+    }
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        homeVisuals.touch(event.getActionMasked());
+        return super.dispatchTouchEvent(event);
+    }
+
+    void showControls() { homeVisuals.showControls(); }
 
     private void showDetails() {
         String detail;
@@ -682,6 +816,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (visuals != null) visuals.onActivityResult(requestCode, resultCode, data);
         if (requestCode != REQUEST_TREE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri tree = data.getData();
         int takeFlags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);

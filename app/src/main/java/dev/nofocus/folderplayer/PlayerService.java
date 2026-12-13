@@ -76,6 +76,21 @@ public class PlayerService extends Service {
 
     private SharedPreferences prefs;
     private MediaPlayer player;
+    // The home screen reads position only while a canvas is visible.
+    static volatile NowPlaying nowPlaying;
+    static final class NowPlaying {
+        final MediaPlayer player;
+        final Uri uri, lyrics;
+        final String name;
+        final int duration;
+        NowPlaying(MediaPlayer player, Track track) {
+            this.player = player;
+            name = track.name;
+            uri = track.uri;
+            lyrics = track.lyrics;
+            duration = player.getDuration();
+        }
+    }
     private boolean foregroundStarted = false;
     private boolean preparing = false;
     private boolean shuffle = false;
@@ -262,6 +277,8 @@ public class PlayerService extends Service {
             int nameColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
             int mimeColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
 
+            List<Track> siblings = new ArrayList<>();
+            java.util.Map<String, Uri> timings = new java.util.HashMap<>();
             while (cursor.moveToNext()) {
                 String documentId = idColumn >= 0 ? cursor.getString(idColumn) : null;
                 if (documentId == null) {
@@ -272,11 +289,15 @@ public class PlayerService extends Service {
 
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
                     scanChildren(treeUri, documentId, out, depth + 1);
+                } else if (name != null && name.matches("(?i).+\\.(lrc|srt|vtt|json)")) {
+                    timings.put(name.toLowerCase(Locale.ROOT), DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId));
                 } else if (isSupportedAudio(name, mime)) {
                     Uri documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId);
-                    out.add(new Track(documentUri, name == null ? documentId : name, documentId));
+                    siblings.add(new Track(documentUri, name == null ? documentId : name, documentId));
                 }
             }
+            for (Track track : siblings) track.lyrics = timingFile(track.name, timings);
+            out.addAll(siblings);
         } finally {
             if (cursor != null) {
                 cursor.close();
@@ -354,6 +375,7 @@ public class PlayerService extends Service {
                     try {
                         preparedPlayer.setVolume(volume, volume);
                         preparedPlayer.start();
+                        nowPlaying = new NowPlaying(preparedPlayer, track);
                         status = "Playing: " + track.name;
                     } catch (IllegalStateException e) {
                         status = "Start failed: " + e.getMessage();
@@ -511,6 +533,7 @@ public class PlayerService extends Service {
         if (player != null) {
             MediaPlayer old = player;
             player = null;
+            nowPlaying = null;
             safeRelease(old);
         }
     }
@@ -655,11 +678,21 @@ public class PlayerService extends Service {
         sendBroadcast(state);
     }
 
+    static Uri timingFile(String name, java.util.Map<String, Uri> files) {
+        String base = name.replaceFirst("\\.[^.]+$", "").toLowerCase(Locale.ROOT);
+        for (String extension : new String[]{".lrc", ".srt", ".vtt", ".json"}) {
+            Uri file = files.get(base + extension);
+            if (file != null) return file;
+        }
+        return null;
+    }
+
     private static final class Track {
         final Uri uri;
         final String name;
         final String sortKey;
 
+        Uri lyrics;
         Track(Uri uri, String name, String sortKey) {
             this.uri = uri;
             this.name = name;

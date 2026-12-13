@@ -11,14 +11,16 @@ import java.util.concurrent.*;
 
 /** Real pinned HTTPS upload -> PC canvas/FFmpeg -> verified phone download. */
 final class VisualMusicPcTest {
-    private static VisualMusicActivity activity;
+    private static MainActivity activity;
     private static Instrumentation instrumentation;
-    static void run(Instrumentation test) throws Exception {
+    static void run(Instrumentation test, boolean softwareOnly) throws Exception {
         instrumentation = test;
         Context context = test.getTargetContext();
         SharedPreferences prefs = context.getSharedPreferences("visual-pc",0);
         String previousPair = prefs.getString("pair",""), previousJob = prefs.getString("job",""), previousJobs = prefs.getString("jobs","[]"), previousTarget = prefs.getString("target","auto");
         SharedPreferences uiPrefs = context.getSharedPreferences("VisualMusicActivity",0);
+        boolean lyricsEnabled = uiPrefs.getBoolean("plugin.synced-lyrics", true);
+        boolean exportEnabled = uiPrefs.getBoolean("plugin.video-export", true);
         String previousSong = uiPrefs.getString("selected",""), previousExport = uiPrefs.getString("lastExport",""), previousExtension = uiPrefs.getString("lastExtension","");
         if (!previousJob.isEmpty() || !previousJobs.equals("[]")) throw new IOException("Finish the user's pending PC job before running this test.");
         File directory = new File(context.getCacheDir(),"pc-test-" + UUID.randomUUID());directory.mkdirs();
@@ -26,6 +28,7 @@ final class VisualMusicPcTest {
         SharedPreferences audioPrefs = context.getSharedPreferences(PhoneAudioService.PREFS,0);
         Map<String,?> oldAudio = audioPrefs.getAll();
         SharedPreferences playbackPrefs = context.getSharedPreferences(PlayerService.PREFS,0);
+        boolean visualsHidden = playbackPrefs.getBoolean("hide_visuals", false);
         String oldAudioCode = playbackPrefs.getString(WifiStreamService.PREF_PAIRING_CODE,null);
         VisualMusicLibrary library = new VisualMusicLibrary(context);VisualMusicPc client = new VisualMusicPc(library);
         DownloadRuntime runtime = new DownloadRuntime(context);runtime.prepare(message -> {});
@@ -83,11 +86,20 @@ final class VisualMusicPcTest {
             client.begin(song,options,message -> {});client.remove();
             if (client.hasJob()) throw new AssertionError("Cancelled PC job retained");
             // Use the actual phone controls, leave after upload, reopen, and save the PC result.
-            uiPrefs.edit().putString("selected",song.getString("id")).commit();
+            song.put("segments", new JSONArray().put(new JSONObject().put("primary","Home test")
+                    .put("start",0).put("end",1).put("words",new JSONArray())));
+            library.save(song);
+            playbackPrefs.edit().putBoolean("hide_visuals", false).commit();
+            uiPrefs.edit().putString("selected",song.getString("id"))
+                    .putBoolean("plugin.synced-lyrics", false).putBoolean("plugin.video-export", true).commit();
             open(context);
             js("document.getElementById('showExport').click();true");waitJs("!document.getElementById('export').hidden",10000);
             js("document.getElementById('exportTarget').value='pc';document.getElementById('fps').value='24';document.getElementById('videoQuality').value='lossless';document.getElementById('startExport').click();true");
             waitJs("document.getElementById('exportProgress').textContent.startsWith('Upload finished')",60000);
+            JSONArray snapshot = new JSONArray(prefs.getString("jobs", "[]"))
+                    .getJSONObject(0).getJSONObject("config").getJSONArray("segments");
+            if (snapshot.length() != 0 || library.read(song.getString("id")).getJSONArray("segments").length() != 1)
+                throw new AssertionError("Disabling lyrics must change only the new job");
             if (!Boolean.TRUE.equals(js("!document.getElementById('startExport').disabled"))) throw new AssertionError("Pending export blocks the next song");
             js("document.getElementById('exportProgress').textContent='';document.getElementById('startExport').click();true");
             waitJs("document.getElementById('exportProgress').textContent.startsWith('Upload finished')",60000);
@@ -104,11 +116,13 @@ final class VisualMusicPcTest {
             js("document.getElementById('libraryButton').click();true");waitJs("!document.getElementById('library').hidden",10000);
             test.runOnMainSync(activity::finish);test.waitForIdleSync();open(context);
             js("document.getElementById('showExport').click();true");waitJs("!document.getElementById('export').hidden",10000);
-            // An unreachable PC in Automatic must choose a local hardware export before uploading.
+            // Automatic falls back to local encoding when a PC cannot be reached.
             JSONObject offline = VisualMusicPc.parsePairing(code);offline.put("url","https://127.0.0.1:49998");
             prefs.edit().putString("pair",offline.toString()).commit();
+            if (softwareOnly) js("document.getElementById('phoneEncoder').value='software';true");
             js("document.getElementById('exportTarget').value='auto';document.getElementById('videoQuality').value='publish';document.getElementById('startExport').click();true");
-            waitJs("document.getElementById('exportProgress').textContent.includes('Hardware H.264') && document.getElementById('exportProgress').textContent.startsWith('Saved')",60000);
+            String encoder = softwareOnly ? "Software H.264" : "Hardware H.264";
+            waitJs("document.getElementById('exportProgress').textContent.includes('" + encoder + "') && document.getElementById('exportProgress').textContent.startsWith('Saved')",60000);
             uiOutputs.add(Uri.parse(uiPrefs.getString("lastExport","")));
             try (OutputStream out = new FileOutputStream(new File(context.getFilesDir(),"hybrid-test-result.txt"))) {
                 out.write(String.valueOf(js("document.getElementById('exportProgress').textContent")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -133,15 +147,17 @@ final class VisualMusicPcTest {
             if(oldAudioCode==null)playbackPrefs.edit().remove(WifiStreamService.PREF_PAIRING_CODE).commit();
             else playbackPrefs.edit().putString(WifiStreamService.PREF_PAIRING_CODE,oldAudioCode).commit();
             prefs.edit().putString("pair",previousPair).putString("job",previousJob).putString("jobs",previousJobs).putString("target",previousTarget).commit();
+            playbackPrefs.edit().putBoolean("hide_visuals", visualsHidden).commit();
+            uiPrefs.edit().putBoolean("plugin.synced-lyrics",lyricsEnabled).putBoolean("plugin.video-export",exportEnabled).commit();
             uiPrefs.edit().putString("selected",previousSong).putString("lastExport",previousExport).putString("lastExtension",previousExtension).commit();
         }
     }
     private static void open(Context context) throws Exception {
-        activity = (VisualMusicActivity)instrumentation.startActivitySync(new Intent(context,VisualMusicActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        activity = (MainActivity)instrumentation.startActivitySync(MainActivity.openVisuals(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         waitJs("!!document.querySelector('#stage canvas')",20000);
     }
     private static Object js(String script) throws Exception {
-        CompletableFuture<String> result = new CompletableFuture<>();instrumentation.runOnMainSync(() -> activity.web.evaluateJavascript(script,result::complete));
+        CompletableFuture<String> result = new CompletableFuture<>();instrumentation.runOnMainSync(() -> activity.visuals.web.evaluateJavascript(script,result::complete));
         return new JSONTokener(result.get(30,TimeUnit.SECONDS)).nextValue();
     }
     private static void waitJs(String condition, long timeout) throws Exception {

@@ -30,6 +30,19 @@ public final class CompactUiTest extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if (arguments != null && "true".equals(arguments.getString("homeVisuals"))) {
+            Bundle result = new Bundle();
+            try {
+                HomeVisualsTest.run(this);
+                result.putString(REPORT_KEY_STREAMRESULT, "\nPASS: PC receiver, live PCM, full-screen canvas, tap controls and timeout.\n");
+                finish(Activity.RESULT_OK, result);
+            } catch (Throwable error) {
+                android.util.Log.e("HomeVisualsTest", "Failed", error);
+                result.putString(REPORT_KEY_STREAMRESULT, "\nFAIL: " + error + "\n");
+                finish(Activity.RESULT_CANCELED, result);
+            }
+            return;
+        }
         if (arguments != null && "true".equals(arguments.getString("phoneAudio"))) {
             Bundle result = new Bundle();
             try {
@@ -48,7 +61,7 @@ public final class CompactUiTest extends Instrumentation {
         if (arguments != null && "true".equals(arguments.getString("pcExport"))) {
             Bundle result = new Bundle();
             try {
-                VisualMusicPcTest.run(this);
+                VisualMusicPcTest.run(this, "true".equals(arguments.getString("softwareOnly")));
                 result.putString(REPORT_KEY_STREAMRESULT,"\nPASS: Pinned PC pairing, wrong-certificate rejection, source upload, PC rendering, durable job recovery, verified download, exact PCM and cancellation.\n");
                 finish(Activity.RESULT_OK,result);
             } catch (Throwable error) {
@@ -60,8 +73,10 @@ public final class CompactUiTest extends Instrumentation {
         if (arguments != null && "true".equals(arguments.getString("visualMusic"))) {
             Bundle result = new Bundle();
             try {
-                VisualMusicRuntimeTest.run(this, arguments.getString("theme", "sketchbook"));
-                result.putString(REPORT_KEY_STREAMRESULT, "\nPASS: Phone library, Gemini JSON, native float playback, lossless video pixel parity, exact PCM export and cancellation.\n");
+                boolean hardware = !"true".equals(arguments.getString("softwareOnly"));
+                VisualMusicRuntimeTest.run(this, arguments.getString("theme", "sketchbook"), hardware);
+                result.putString(REPORT_KEY_STREAMRESULT, "\nPASS: Full screen, plugin toggles, Gemini, float audio, lossless pixel parity, exact PCM and cancellation. "
+                        + (hardware ? "Hardware H.264 verified." : "Software only. Hardware H.264 skipped.") + "\n");
                 finish(Activity.RESULT_OK, result);
             } catch (Throwable error) {
                 android.util.Log.e("VisualMusicTest", "Failed", error);
@@ -103,6 +118,7 @@ public final class CompactUiTest extends Instrumentation {
         String originalPcName = audioPrefs.getString("name", null);
         boolean hadFormat = downloadPrefs.contains("format");
         int originalFormat = downloadPrefs.getInt("format", 0);
+        boolean originalVisuals = prefs.getBoolean("ui_visuals", false);
         boolean originalMode = prefs.getBoolean("ui_music_mode", false);
         String originalFolder = prefs.getString(PlayerService.PREF_TREE_URI, null);
         int resultCode = Activity.RESULT_OK;
@@ -236,7 +252,7 @@ public final class CompactUiTest extends Instrumentation {
             restoreAudio.commit();
             if (hadFormat) downloadPrefs.edit().putInt("format", originalFormat).commit();
             else downloadPrefs.edit().remove("format").commit();
-            SharedPreferences.Editor restore = prefs.edit().putBoolean("ui_music_mode", originalMode);
+            SharedPreferences.Editor restore = prefs.edit().putBoolean("ui_music_mode", originalMode).putBoolean("ui_visuals", originalVisuals);
             if (originalFolder == null) restore.remove(PlayerService.PREF_TREE_URI);
             else restore.putString(PlayerService.PREF_TREE_URI, originalFolder);
             restore.commit();

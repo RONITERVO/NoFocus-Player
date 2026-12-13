@@ -48,6 +48,28 @@ final class VisualMusicLibrary {
         }
         return result;
     }
+    // Prefer a stable document URI. Older imports have only a name and a duration.
+    JSONObject matchingSong(PlayerService.NowPlaying track) {
+        File[] entries = root.listFiles();
+        JSONObject match = null;
+        if (entries == null) return null;
+        for (File entry : entries) {
+            if (Thread.currentThread().isInterrupted()) return null;
+            try {
+                JSONObject song = read(entry.getName());
+                if (Math.abs(song.getDouble("duration") - track.duration / 1000.0) > .5) continue;
+                Uri source = Uri.parse(song.optString("sourceUri"));
+                // ACTION_OPEN_DOCUMENT and a tree picker expose different paths to the same document.
+                if (source.equals(track.uri) || (track.uri.getAuthority().equals(source.getAuthority())
+                        && android.provider.DocumentsContract.isDocumentUri(context, source)
+                        && android.provider.DocumentsContract.getDocumentId(track.uri).equals(
+                                android.provider.DocumentsContract.getDocumentId(source)))) return song;
+                if (track.name.equalsIgnoreCase(song.optString("sourceName")) && !song.has("sourceUri")) match = song;
+            } catch (Exception ignored) { }
+        }
+        return match;
+    }
+
     JSONObject importMedia(Uri uri, DownloadRuntime runtime, DownloadRuntime.Progress progress) throws Exception {
         String id = UUID.randomUUID().toString(); File dir = song(id); dir.mkdirs();
         try {
@@ -84,7 +106,7 @@ final class VisualMusicLibrary {
                     "-af", "pan=mono|c0=0.5*c0+0.5*c1", "-ar", "44100", "-c:a", "pcm_f32le", "-f", "f32le", new File(dir, "analysis.f32").toString()));
             JSONObject metadata = new JSONObject().put("id", id).put("title", name.replaceFirst("\\.[^.]+$", ""))
                     .put("duration", pcm.length() / (rate * 8.0)).put("rate", rate).put("codec", info.getString("codec_name"))
-                    .put("sourceName", name).put("channels", info.optInt("channels", 2)).put("segments", new JSONArray())
+                    .put("sourceUri", uri.toString()).put("sourceName", name).put("channels", info.optInt("channels", 2)).put("segments", new JSONArray())
                     .put("theme", "sketchbook").put("lyrics", "").put("guide", "");
             save(metadata); return metadata;
         } catch (Exception error) { DownloadRuntime.removeTree(dir); throw error; }
@@ -114,7 +136,7 @@ final class VisualMusicLibrary {
     }
     static String text(InputStream in) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] bytes = new byte[8192]; int n;
-        while ((n = in.read(bytes)) != -1) { if (out.size() + n > 2 * 1024 * 1024) throw new IOException("Lyrics JSON must be under 2 MB."); out.write(bytes, 0, n); }
+        while ((n = in.read(bytes)) != -1) { if (out.size() + n > 2 * 1024 * 1024) throw new IOException("Lyrics files must be under 2 MB."); out.write(bytes, 0, n); }
         return out.toString("UTF-8");
     }
     Uri publish(File file, String name, String mime) throws IOException {
