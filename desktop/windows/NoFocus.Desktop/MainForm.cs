@@ -182,7 +182,7 @@ internal sealed class MainForm : Form
         pause.Enabled = !working && status is "queued" or "rendering"; resume.Enabled = !working && status is "paused" or "failed";
         save.Enabled = !working && status == "complete"; remove.Enabled = !working && job.HasValue;
         jobDetail.Text = job.HasValue && job.Value.TryGetProperty("error", out var error) && error.GetString()?.Length > 0
-            ? error.GetString() : currentJobs.Length == 0 ? "On your phone: Visuals → Export video → Automatic." : "Select a video to pause, resume or save it.";
+            ? error.GetString() : currentJobs.Length == 0 ? "On your phone, choose Studio → Export video → Automatic." : "Select a video to pause, resume or save it.";
     }
     private async Task ChangeJobAsync(string action)
     {

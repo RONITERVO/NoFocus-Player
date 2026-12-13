@@ -2,13 +2,15 @@
 
 The APK bundles the actual Visual-Music-Lyrics canvas exporter, both scene engines, lyric timing, Gemini converter and fonts. The vendored TypeScript files are unmodified, taken from the working copy of `D:/Projects/Apps/Visual-Music-Lyrics` based on commit `d822a3a17176b65ca08bf53732cbeefbe308e162` (PR #8). `vendor/source-hashes.json` identifies the exact files, including working-copy changes at vendoring time. Apache-2.0 and the font OFL notices are included in the APK.
 
-`app.ts` supplies phone controls around that renderer. Preview and export both advance the same renderer and OfflineSpectrum in frame order, including replay from zero after seeking backwards. Export has its own renderer, so previews cannot contaminate export state. Analysis is mono float at 44.1 kHz; native playback uses stereo float at the source rate. Neither analysis conversion nor playback decoding changes the original media retained for export.
+[live.ts](live.ts) draws the ordinary home player from a short waveform and the current playback clock. [app.ts](app.ts) runs Studio. See the [contributor guide](../CONTRIBUTING.md) for plugin entry points.
+
+Studio uses mono 44.1 kHz float analysis and native stereo float playback at the source rate. Its full-screen view fits the device and follows the current clock. The smaller export preview uses the chosen export dimensions. After a long seek or suspension the preview skips missed frames to avoid a CPU spike. Exports always use a fresh renderer and draw every frame in order. The original source is retained for export.
 
 This uses the same visual engine, composition and lyric rules. Font rasterization can differ across operating systems. Caveat and Patrick Hand are bundled. Signal bloom retains upstream's `Georgia, serif` stack, so Android uses its serif fallback when Georgia is unavailable. The desktop live view uses DOM text; this app uses the desktop **export canvas compositor** for both listening and exporting.
 
 ## Rebuild
 
-Generated HTML/CSS/JS and fonts under `app/src/main/assets/visualizer` are committed so Gradle builds work without Node or internet. After changing phone source, run `npm install` and `npm run build` in this folder. Run `npm run verify` to check the vendored sources. Or reuse an installed esbuild:
+Generated HTML/CSS/JS and fonts under `app/src/main/assets/visualizer` are committed so Gradle builds work without Node or internet. After changing phone source, run `npm ci`, `npm test` and `npm run build` in this folder. Run `npm run test:browser` for the packaged player and layout checks. Run `npm run verify` to check the vendored sources. Or reuse an installed esbuild:
 
 ```powershell
 node visualizer/build.cjs D:/Projects/Apps/Visual-Music-Lyrics/node_modules/esbuild
@@ -18,14 +20,20 @@ node visualizer/test-renderer.cjs D:/Projects/Apps/Visual-Music-Lyrics/node_modu
 
 ## Device verification
 
-Build/install the debug and instrumentation APKs, then run (replace SERIAL):
+Build and install the debug and instrumentation APKs. Replace SERIAL with the device ID. On emulators without hardware H.264, add `-e softwareOnly true` before the test runner name to skip only the explicit hardware encoding test.
 
 ```powershell
 adb -s SERIAL shell am instrument -w -e visualMusic true -e theme sketchbook dev.nofocus.folderplayer.test/dev.nofocus.folderplayer.CompactUiTest
 adb -s SERIAL shell am instrument -w -e visualMusic true -e theme signal-bloom dev.nofocus.folderplayer.test/dev.nofocus.folderplayer.CompactUiTest
 ```
 
-These tests create a temporary synthetic master MKV with stereo float audio, import Gemini JSON through the WebView, verify AudioTrack playback, export a 720 × 1280 lossless RGB video, compare a decoded active-lyric frame pixel-for-pixel with its preview, compare every exported PCM sample, and cancel an encoder waiting for input. They also verify high-quality H.264 with preserved PCM and optional AAC/MP4 output. Temporary test media and published exports are removed and selection/share preferences restored. Test screenshots remain in private app files.
+To exercise the PC receiver on an idle emulator, use the loopback test below. It sends a generated waveform through the actual encrypted receiver, checks that the live canvas sees changing samples, taps to reveal the controls and waits for session timeout.
+
+```powershell
+adb -s SERIAL shell am instrument -w -e homeVisuals true dev.nofocus.folderplayer.test/dev.nofocus.folderplayer.CompactUiTest
+```
+
+The two theme tests create a temporary synthetic master MKV with stereo float audio, import Gemini JSON through the WebView, verify AudioTrack playback, export a 720 × 1280 lossless RGB video, compare a decoded active-lyric frame pixel-for-pixel with its preview, compare every exported PCM sample, and cancel an encoder waiting for input. They also verify high-quality H.264 with preserved PCM and optional AAC/MP4 output. Temporary test media and published exports are removed and selection/share preferences restored. Test screenshots remain in private app files.
 
 The fixture begins with an English-only vocal before the first Spanish line. Its blue text must be visible in preview and lossless export. The browser regression checks 15 English-only/bilingual layouts across portrait, landscape and square sizes without changing the input timestamps. Version 1.6.1 fixes a mismatch between text placement and the reflection clipping waterline for cues without a primary line; existing saved songs need no migration or JSON edits.
 

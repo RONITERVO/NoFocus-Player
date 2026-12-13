@@ -2,6 +2,8 @@
 
 NoFocus Player plays local music folders and streams encrypted audio in either direction between Android and Windows. It never requests Android audio focus, so YouTube, games, and other apps can keep playing at the same time.
 
+[Contribute to one feature](CONTRIBUTING.md) · [Phone visualizer](#visual-music-on-the-phone)
+
 ## One Windows app, one pairing
 
 Open **NoFocus-Speaker-Windows-x64.exe**. The Windows home screen manages audio in both directions and your phone's video export queue. The export engine starts automatically in the background; Node.js, Python, .NET and a separate companion launcher are not needed. Video rendering uses Microsoft Edge installed on the PC.
@@ -12,7 +14,7 @@ Open **NoFocus-Speaker-Windows-x64.exe**. The Windows home screen manages audio 
 
 For PC audio, choose **Listen on phone** in Windows and **PC audio → Start** on Android. For phone audio, choose **Listen on PC** in Windows and **PC audio → Connect PC → Listen on PC → Start phone audio** on Android. Approve Android sharing, then play Suno or another capturable media app. Windows plays through its default output/headphones. Only one audio direction runs at once; video exports can continue alongside either direction.
 
-On the phone, **Visuals → Export video → Automatic** uses the paired PC when it is reachable. Windows shows the queue with **Pause**, **Resume**, **Save video** and **Remove**. Fully uploaded jobs continue when you leave the phone app. Closing the Windows window keeps NoFocus running in the system tray; **Settings → Quit NoFocus** stops it. Reopening the desktop shortcut brings back the existing window. Interrupted rendering restarts from the beginning on the next launch without another upload.
+On the phone, **Studio → Export video → Automatic** uses the paired PC when it is reachable. Windows shows the queue with **Pause**, **Resume**, **Save video** and **Remove**. Fully uploaded jobs continue when you leave the phone app. Closing the Windows window keeps NoFocus running in the system tray; **Settings → Quit NoFocus** stops it. Reopening the desktop shortcut brings back the existing window. Interrupted rendering restarts from the beginning on the next launch without another upload.
 
 The phone keeps its paired PC and refreshes its own address when you open NoFocus. If the PC's address changes, scan its QR again; pending exports on the same PC remain intact. **Settings** contains audio buffering, song downloads, and older/manual audio setup. Android 6–9 can still use the manual PC → phone flow. The standalone developer export launcher remains available for compatibility.
 
@@ -77,7 +79,11 @@ Starting either NoFocus source stops the other NoFocus source while unrelated ap
 
 ## Visual music on the phone
 
-Open **Visuals** in the home header. Import original audio or a captured master MKV, add the matching Gemini JSON under **Lyrics**, and preview or export with the original Visual-Music-Lyrics canvas renderer. Both Living sketchbook and Signal bloom use the desktop export composition, word timing, reactivity and fonts. Native float playback continues in the background without audio focus; listening volume does not change export audio.
+Play a folder song or receive PC audio on Android 10+. The animation fills the home screen. Tap to show the player controls for six seconds. **Hide visuals** keeps them visible until you choose **Show visuals**. Leaving the app stops the animation while audio continues. Folder tracks use the app’s own playback session for beat response when Android grants audio permission. You can skip the permission and still see the lyrics.
+
+For a song named `Moon.mp3`, put `Moon.lrc`, `Moon.srt`, `Moon.vtt` or `Moon.json` in the same folder and rescan. Studio timings saved for the same document take priority. A PC audio stream carries no track identity or song clock, so it shows audio-reactive visuals only.
+
+Use **Studio** to import audio or a captured master, edit lyrics, choose Sketchbook or Signal bloom, and export a video. **Studio → Plugins** switches synced lyrics, video capture and video export independently. Disabling lyrics keeps your edits and omits the words from previews and new exports. Existing PC jobs retain their settings. The lyrics editor accepts timed JSON in seconds, LRC, SRT, WebVTT and Gemini word timings.
 
 **Preserve original audio** copies the retained source audio without re-encoding. Non-AAC audio stays in MKV; explicit AAC 320 kbps is available for MP4 compatibility. **Lossless RGB** preserves canvas pixels, while high quality H.264 compresses video. Phone exports send binary frames and prefer hardware H.264; advanced settings can force software. Keep the screen open for phone exports and transfers. Results save in **Download/NoFocus** with a Share button.
 
@@ -91,7 +97,7 @@ Open the Windows app and pair once as described above. The bundled companion dra
 
 ## Capture a Suno lyrics video
 
-Open the capture page from Visuals or Add music. Choose video size/bitrate independently of audio quality. Set a start countdown (0, 3, 5, 10 or 30 seconds) and a stop duration such as `3:30` (up to 10 minutes). A blank stop duration uses the 10-minute limit. Enable the small floating control, switch to Suno, press **Start**, and play the song during the countdown. The draggable control shows elapsed/remaining time and provides Stop/Cancel. The native timer stops recording even if the capture page is closed.
+Open the capture page from Studio or Add music. Choose video size/bitrate independently of audio quality. Set a start countdown (0, 3, 5, 10 or 30 seconds) and a stop duration such as `3:30` (up to 10 minutes). A blank stop duration uses the 10-minute limit. Enable the small floating control, switch to Suno, press **Start**, and play the song during the countdown. The draggable control shows elapsed/remaining time and provides Stop/Cancel. The native timer stops recording even if the capture page is closed.
 
 Turn floating control off to use the same countdown and stop timer from the capture page. Keep the phone in one orientation and pause other media apps. Choose Suno alone in Android's sharing prompt when available; whole-screen capture can include the overlay.
 

@@ -328,7 +328,7 @@ async function main() {
     const pairing = app.pairing(address), code = 'nofocus-pc-v1:' + Buffer.from(JSON.stringify(pairing)).toString('base64url');
     const link = 'nofocus-export://pair?data=' + code.slice(14);
     const qr = await require('qrcode').toDataURL(link,{width:360,margin:2});
-    cards.push(`<section><h2>${address}</h2><img src="${qr}" alt="Scan to pair"><p>Scan with the phone camera, or copy this code into Visual music → Export → Pair PC.</p><textarea readonly rows="5">${code}</textarea></section>`);
+    cards.push(`<section><h2>${address}</h2><img src="${qr}" alt="Scan to pair"><p>Scan with the phone camera, or copy this code into Studio → Export video → Pair PC.</p><textarea readonly rows="5">${code}</textarea></section>`);
   }
   const file = path.join(app.state,'pairing.html');
   await fsp.writeFile(file,`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>NoFocus PC export</title><style>body{font:18px system-ui;background:#0d171b;color:#eef4f1;max-width:780px;margin:40px auto;padding:20px}section{margin:30px 0;padding:20px;background:#1b2a2e;border-radius:20px}textarea{width:100%;box-sizing:border-box}img{max-width:100%}</style><h1>NoFocus PC export</h1><p>Keep this companion running. Connect your phone to the same Wi-Fi. Choose the address for that network below. Transfers are encrypted. Finished videos remain available for 24 hours after completion.</p>${cards.join('')}<p>This pairing code grants access to this companion. Keep it private. To revoke pairing, stop the companion and remove identity.json from this folder.</p>`);
